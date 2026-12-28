@@ -22,14 +22,25 @@ const BASKET = ['SPY', 'QQQ', 'AAPL', 'MSFT', 'NVDA', 'AMZN', 'GOOGL', 'META', '
 let seq = Math.floor(Date.now() / 1000);
 
 async function api(path, init = {}) {
-  const res = await fetch(API + path, {
-    ...init,
-    signal: AbortSignal.timeout(30000),
-    headers: { accept: 'application/json', 'content-type': 'application/json', authorization: `Bearer ${KEY}` },
-  });
-  const body = await res.text();
-  if (!res.ok) throw new Error(`HTTP ${res.status} ${path}: ${body.slice(0, 300)}`);
-  return JSON.parse(body);
+  // The venue API stalls intermittently; retry reads, never blind-retry orders.
+  const attempts = init.method === 'POST' ? 1 : 4;
+  let lastErr;
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    try {
+      const res = await fetch(API + path, {
+        ...init,
+        signal: AbortSignal.timeout(45000),
+        headers: { accept: 'application/json', 'content-type': 'application/json', authorization: `Bearer ${KEY}` },
+      });
+      const body = await res.text();
+      if (!res.ok) throw new Error(`HTTP ${res.status} ${path}: ${body.slice(0, 300)}`);
+      return JSON.parse(body);
+    } catch (err) {
+      lastErr = err;
+      if (attempt + 1 < attempts) await new Promise((r) => setTimeout(r, 5000 * (attempt + 1)));
+    }
+  }
+  throw lastErr;
 }
 
 // 5-day momentum and last price from Yahoo's public hourly chart.
